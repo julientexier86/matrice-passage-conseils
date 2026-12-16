@@ -193,7 +193,9 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const SEUL = 'Élève seul (famille sans rdv)';
 const DELEG = 'Parent délégué + enfant';
 const ST_OK = 'Placé', ST_RAP = 'À rappeler (sans réponse)', ST_SCO = 'À caler sur le temps scolaire', ST_FULL = 'À rappeler (plage complète)';
+const ST_CONFLICT = 'À rappeler (aucun créneau compatible)';
 const INSLOT = [ST_OK, SEUL, DELEG];
+const slotFits = (p, b, start) => p.av.has(b) && (p.afterByBlock?.get(b) ?? p.after ?? -Infinity) <= start;
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function surnameTokens(name) {
   const t = String(name).split(/[\s\-]+/).filter(Boolean);
@@ -257,14 +259,14 @@ function parseSheet(ws) {
     if (!nom || !div) continue;
     const p = {id: persons.length, cls: div, nom, tel: cTel > 0 ? txt(row.getCell(cTel).value) : '',
       obs: cObs > 0 ? txt(row.getCell(cObs).value) : '', norv: cNo > 0 ? /^x$/i.test(txt(row.getCell(cNo).value)) : false,
-      av: new Set(), after: null, pref: null};
+      av: new Set(), afterByBlock: new Map(), pref: null};
     blocks.forEach((bk, bi) => {
       const v = txt(row.getCell(bk.col).value);
       if (!v) return;
       if (/^x$/i.test(v)) p.av.add(bi);
       else {
         const m = /partir de\s*(\d{1,2})\s*h\s*(\d{0,2})/i.exec(v);
-        if (m) { p.av.add(bi); p.after = (+m[1]) * 60 + (+(m[2] || 0)); }
+        if (m) { p.av.add(bi); p.afterByBlock.set(bi, (+m[1]) * 60 + (+(m[2] || 0))); }
         else odd.push(div + ' ' + nom + ' : « ' + v + ' » (cellule non reconnue, ignorée)');
       }
     });
@@ -341,7 +343,6 @@ function generate(opts) {
   const alerts = [];
   const notes = new Map();
   const addNote = (id, t) => { if (!notes.has(id)) notes.set(id, []); notes.get(id).push(t); };
-  const byId = new Map(persons.map(p => [p.id, p]));
   const divDate = new Map(opts.divs.map(d => [d.name, d.date]));
 
   // personnes placées par division
@@ -377,7 +378,7 @@ function generate(opts) {
             if (bx === by) return;
             const endX = blocks[bx].start + slotsB[bx] * len, startY = blocks[by].start;
             const gap = startY - endX;
-            if (gap >= 0 && (!bestPair || gap < bestPair.gap)) bestPair = {gap, x, y, bx, by};
+            if (slotsB[bx] > 0 && slotsB[by] > 0 && slotFits(x, bx, endX - len) && slotFits(y, by, startY) && gap >= 0 && (!bestPair || gap < bestPair.gap)) bestPair = {gap, x, y, bx, by};
           }));
         };
         tryPair(a, b); tryPair(b, a);
@@ -434,19 +435,17 @@ function generate(opts) {
       const u = {members: g, size: g.length, allowed: [...av].sort((a, b) => a - b), pinB: null, pinPos: null, pref: g.length === 1 ? g[0].pref : null, block: null};
       if (g.length === 1) {
         const p = g[0];
-        if (p.after != null) {
-          const bi = [...p.av][0];
-          const k = Array.from({length: slotsB[bi]}, (_, i) => i).find(i => blocks[bi].start + i * len >= p.after);
-          if (k == null) alerts.push({t: 'w', m: p.nom + ' (' + p.cls + ') : disponible à partir de ' + hm(p.after) + ', aucun créneau ne commence après cette heure.'});
-          else { u.pinB = bi; u.pinPos = k; u.allowed = [bi]; addNote(p.id, 'Disponible à partir de ' + hm(p.after) + ' : créneau de ' + hm(blocks[bi].start + k * len)); }
-        }
         if (chain.has(p.id)) {
           const c = chain.get(p.id);
-          u.pinB = c.block; u.allowed = [c.block];
+          u.pinB = c.block;
           u.pinPos = c.where === 'last' ? slotsB[c.block] - 1 : 0;
         }
         if (p.pref != null && p.av.has(p.pref)) addNote(p.id, 'Préférence ' + blocks[p.pref].label);
       }
+      u.timed = g.some(p => p.afterByBlock?.size || p.after != null);
+      u.fits = (b, k) => k >= 0 && k + u.size <= slotsB[b] &&
+        g.every((p, i) => slotFits(p, b, blocks[b].start + (k + i) * len));
+      u.allowed = u.allowed.filter(b => Array.from({length: slotsB[b]}, (_, k) => k).some(k => u.fits(b, k)));
       return u;
     }
     let delPinned = 0;
@@ -456,7 +455,7 @@ function generate(opts) {
         const u = units.find(x => x.members.includes(p));
         if (!u || seen.has(u)) return;
         seen.add(u);
-        u.pinB = 0; u.pinPos = run; u.allowed = [0]; run += u.size; delPinned++;
+        u.pinB = 0; u.pinPos = run; run += u.size; delPinned++;
         u.members.forEach(m => addNote(m.id, 'Parent délégué : passe en premier'));
         if (!u.members.every(m => m.av.has(0))) alerts.push({t: 'w', m: 'Parent délégué de ' + cls + ' (' + u.members.map(m => m.nom).join(', ') + ') : la famille n\'avait pas coché la plage ' + blocks[0].label + '. À prévenir.'});
       });
@@ -473,24 +472,46 @@ function generate(opts) {
       marge--;
     }
     if (marge < opts.marge) alerts.push({t: 'w', m: 'Division ' + cls + ' : marge réduite à ' + marge + ' créneau(x) libre(s) par plage pour tout placer.'});
-    // placement dans les plages
-    const fam = [];
-    const overflow = [];
-    for (let b = 0; b < nb; b++) {
-      const arr = new Array(slotsB[b]).fill(null);
-      const inB = all.filter(u => u.block === b);
-      // épingles
-      inB.filter(u => u.pinPos != null).forEach(u => { for (let i = 0; i < u.size; i++) arr[u.pinPos + i] = u.phantom ? 'DEL' : u.members[i]; });
-      const rest = inB.filter(u => u.pinPos == null).sort((x, y) => nat(x.members[0].nom, y.members[0].nom));
-      rest.forEach(u => {
-        let pos = -1;
-        for (let i = 0; i + u.size <= arr.length; i++) { if (arr.slice(i, i + u.size).every(x => x == null)) { pos = i; break; } }
-        if (pos < 0) { u.members.forEach(m => overflow.push(m)); return; }
-        for (let i = 0; i < u.size; i++) arr[pos + i] = u.members[i];
+    // Une réservation ne peut écraser aucune case existante.
+    const cells = slotsB.map(n => new Array(n).fill(null));
+    const vacant = (b, k, n) => k >= 0 && k + n <= cells[b].length &&
+      cells[b].slice(k, k + n).every(c => c == null);
+    const put = (u, b, k) => {
+      for (let i = 0; i < u.size; i++) cells[b][k + i] = u.phantom ? 'DEL' : u.members[i];
+      if (!u.phantom) u.members.forEach((p, i) => {
+        const after = p.afterByBlock?.get(b) ?? p.after;
+        if (after != null) addNote(p.id, 'Disponible à partir de ' + hm(after) + ' : créneau de ' + hm(blocks[b].start + (k + i) * len));
       });
-      for (let k = 0; k < arr.length; k++) fam.push({b, k, start: blocks[b].start + k * len, end: blocks[b].start + (k + 1) * len, cell: arr[k]});
-    }
-    overflow.forEach(p => { p.status = ST_FULL; alerts.push({t: 'e', m: p.nom + ' (' + cls + ') : plage complète, à rappeler.'}); });
+    };
+    const pending = new Set(all.filter(u => u.pinPos == null));
+    all.filter(u => u.pinPos != null).forEach(u => {
+      const b = u.pinB, k = u.pinPos;
+      if (vacant(b, k, u.size) && (u.phantom || u.fits(b, k))) put(u, b, k);
+      else if (!u.phantom) {
+        pending.add(u);
+        u.members.forEach(p => addNote(p.id, 'Créneau prioritaire indisponible : placement de remplacement à vérifier'));
+        alerts.push({t: 'w', m: cls + ' : créneau prioritaire indisponible pour ' + u.members.map(p => p.nom).join(', ') + '. Placement à vérifier.'});
+      }
+    });
+    const options = u => u.allowed.flatMap(b => cells[b].flatMap((_, k) =>
+      vacant(b, k, u.size) && u.fits(b, k) ? [{b, k}] : []));
+    // Traiter d’abord les contraintes horaires les plus serrées.
+    const prep = [...pending].map(u => ({u, count: options(u).length}));
+    prep.sort((x, y) => Number(y.u.timed) - Number(x.u.timed) || x.count - y.count ||
+      y.u.size - x.u.size || nat(x.u.members[0].nom, y.u.members[0].nom));
+    prep.forEach(({u}) => {
+      const choices = options(u);
+      choices.sort((x, y) => (u.timed ? 0 : Number(y.b === u.block) - Number(x.b === u.block)) ||
+        (blocks[x.b].start + x.k * len) - (blocks[y.b].start + y.k * len));
+      const slot = choices[0];
+      if (slot) put(u, slot.b, slot.k);
+      else u.members.forEach(p => {
+        p.status = u.timed ? ST_CONFLICT : ST_FULL;
+        alerts.push({t: 'e', m: p.nom + ' (' + cls + ') : aucun créneau compatible libre, à rappeler.'});
+      });
+    });
+    const fam = cells.flatMap((arr, b) => arr.map((cell, k) =>
+      ({b, k, start: blocks[b].start + k * len, end: blocks[b].start + (k + 1) * len, cell})));
     // plage de début de soirée : parents délégués + enfant d'abord (mode « après »), puis élèves seuls
     const pre = [];
     const nPre = Math.max(0, Math.floor((opts.pre2 - opts.pre1) / len));
@@ -581,7 +602,7 @@ function renderPlans() {
         if (c.cell === 'DEL') h += '<td class="c del' + sel + '" data-d="' + esc(d) + '" data-k="fam" data-i="' + i + '">Parent délégué + enfant (à désigner)</td><td class="del"></td>';
         else if (!c.cell) h += '<td class="c free' + sel + '" data-d="' + esc(d) + '" data-k="fam" data-i="' + i + '">Marge</td><td class="free"></td>';
         else {
-          const ok = c.cell.av.has(c.b) || (c.cell.after != null && c.cell.av.has(c.b));
+          const ok = slotFits(c.cell, c.b, c.start);
           h += '<td class="c' + (ok ? '' : ' warn') + sel + '" data-d="' + esc(d) + '" data-k="fam" data-i="' + i + '"' + (ok ? '' : ' title="Hors des disponibilités indiquées par la famille"') + '>' + esc(c.cell.nom) + '</td><td>' + esc(c.cell.tel) + '</td>';
         }
       });
@@ -613,6 +634,11 @@ function buildRows() {
     S.plan[cls].fam.forEach(c => { if (c.cell && c.cell !== 'DEL') rows.push({cls, nom: c.cell.nom, st: ST_OK, date: dateOf(cls), plage: DATA.blocks[c.b].label, deb: hm(c.start), fin: hm(c.end), tel: c.cell.tel, obs: c.cell.obs, note: (S.notes.get(c.cell.id) || []).join(' ; '), b: c.b, p: c.cell}); });
     DATA.persons.filter(p => p.cls === cls && !INSLOT.includes(p.status)).forEach(p => rows.push({cls, nom: p.nom, st: p.status, date: dateOf(cls), plage: '', deb: '', fin: '', tel: p.tel, obs: p.obs, note: (S.notes.get(p.id) || []).join(' ; '), p}));
   });
+  const ids = new Set(rows.map(r => r.p.id));
+  if (rows.length !== DATA.persons.length || ids.size !== rows.length ||
+      DATA.persons.some(p => !ids.has(p.id))) {
+    throw new Error('Résultats incohérents : chaque élève importé doit apparaître une seule fois. Recalcule le planning avant tout export.');
+  }
   return rows;
 }
 function renderConv() {
@@ -912,9 +938,16 @@ function run() {
     divs: [...document.querySelectorAll('.dDate')].map(i => { const d = i.dataset.d; return {name: d, date: i.value.trim() || 'Soirée', parents: splitNames(document.querySelector('.dPar[data-d="' + d + '"]').value), kids: [...document.querySelectorAll('.dKid[data-d="' + d + '"]:checked')].map(x => +x.value)}; })
   };
   SEL = null;
-  STATE = generate(opts);
+  try {
+    STATE = generate(opts);
+    renderAll();
+  } catch (e) {
+    STATE = null;
+    $('#resultats').classList.add('hid');
+    showMsg('Calcul interrompu : ' + e.message, true);
+    return;
+  }
   $('#resultats').classList.remove('hid');
-  renderAll();
   showMsg('');
   $('#resultats').scrollIntoView({behavior: 'smooth'});
 }
@@ -960,7 +993,7 @@ window.addEventListener('dragover', e => e.preventDefault()); window.addEventLis
 $('#btnGen').addEventListener('click', run);
 $('#btnRegen').addEventListener('click', run);
 $('#btnXlsx').addEventListener('click', () => exportXlsx().catch(e => showMsg('Export impossible : ' + e.message, true)));
-$('#btnCsv').addEventListener('click', exportCsv);
+$('#btnCsv').addEventListener('click', () => { try { exportCsv(); } catch (e) { showMsg('Export impossible : ' + e.message, true); } });
 $('#btnPrint').addEventListener('click', () => { document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.t === 'plan')); document.querySelectorAll('.tabpane').forEach(x => x.classList.toggle('hid', x.id !== 't-plan')); window.print(); });
 $('#btnModele').addEventListener('click', () => modele().catch(e => showMsg('Modèle impossible : ' + e.message, true)));
 $('#btnExemple').addEventListener('click', () => { DATA = exempleDonnees(); afterLoad(); showMsg('Exemple fictif chargé (données inventées).'); });
