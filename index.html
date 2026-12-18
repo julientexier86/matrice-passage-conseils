@@ -12,6 +12,10 @@ body{margin:0;font-family:Marianne,Arial,Helvetica,sans-serif;color:#161616;back
 header{background:var(--bleu);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:16px}
 header h1{font-size:20px;margin:0}
 header p{margin:2px 0 0;font-size:12.5px;opacity:.9}
+header .retour{margin-left:auto;flex:none;color:#fff;text-decoration:none;font-size:12.5px;font-weight:700;border:2px solid #fff;border-radius:999px;padding:5px 12px}
+header .retour:hover{background:rgba(255,255,255,.15)}
+header .retour:focus-visible{outline:3px solid #ee713a;outline-offset:2px}
+@media (max-width:640px){header{flex-wrap:wrap}header .retour{margin-left:0}}
 .logo{width:46px;height:46px;flex:none}
 .logo rect{fill:#fff;opacity:.25;animation:vague 3s infinite}
 .logo rect:nth-child(1){animation-delay:0s}.logo rect:nth-child(2){animation-delay:.25s}.logo rect:nth-child(3){animation-delay:.5s}
@@ -83,6 +87,7 @@ th{background:var(--bleu);color:#fff;font-size:12.5px}
  <svg class="logo" viewBox="0 0 46 46" aria-hidden="true"><rect x="4" y="4" width="10" height="10" rx="2"/><rect x="18" y="4" width="10" height="10" rx="2"/><rect x="32" y="4" width="10" height="10" rx="2"/><rect x="4" y="18" width="10" height="10" rx="2"/><rect x="18" y="18" width="10" height="10" rx="2"/><rect x="32" y="18" width="10" height="10" rx="2"/><rect x="4" y="32" width="10" height="10" rx="2"/><rect x="18" y="32" width="10" height="10" rx="2"/><rect x="32" y="32" width="10" height="10" rx="2"/><circle cx="9" cy="9" r="3"/></svg>
  <div><h1>Matrice de passage des conseils de classe</h1>
  <p>Dépose le fichier des disponibilités des familles : les ordres de passage se calculent ici, sur ton ordinateur. Aucune donnée n'est envoyée sur Internet.</p></div>
+ <a class="retour" href="https://julientexier86.github.io/repertoire-projets/" rel="noreferrer">← Répertoire</a>
 </header>
 <main>
 <section class="card" id="etape1">
@@ -908,12 +913,12 @@ function afterLoad() {
   showMsg('Fichier lu : ' + DATA.persons.length + ' élèves. Renseigne les dates puis lance le calcul.');
 }
 function updSum(d) {
-  const n = document.querySelectorAll('.dKid[data-d="' + d + '"]:checked').length;
-  document.querySelector('.dSum[data-d="' + d + '"]').textContent = n ? n + ' enfant(s) : ' + [...document.querySelectorAll('.dKid[data-d="' + d + '"]:checked')].map(c => DATA.persons[+c.value].nom.split(' ').slice(-1)[0]).join(', ') : 'aucun';
+  const n = document.querySelectorAll('.dKid[data-d="' + CSS.escape(d) + '"]:checked').length;
+  document.querySelector('.dSum[data-d="' + CSS.escape(d) + '"]').textContent = n ? n + ' enfant(s) : ' + [...document.querySelectorAll('.dKid[data-d="' + CSS.escape(d) + '"]:checked')].map(c => DATA.persons[+c.value].nom.split(' ').slice(-1)[0]).join(', ') : 'aucun';
 }
 function suggestKids(d) {
-  const names = splitNames(document.querySelector('.dPar[data-d="' + d + '"]').value);
-  document.querySelectorAll('.dKid[data-d="' + d + '"]').forEach(cb => { cb.checked = names.some(n => matchParent(n, DATA.persons[+cb.value])); });
+  const names = splitNames(document.querySelector('.dPar[data-d="' + CSS.escape(d) + '"]').value);
+  document.querySelectorAll('.dKid[data-d="' + CSS.escape(d) + '"]').forEach(cb => { cb.checked = names.some(n => matchParent(n, DATA.persons[+cb.value])); });
   updSum(d);
 }
 async function loadFile(f) {
@@ -935,7 +940,7 @@ function run() {
     pre1: parseHM($('#pPre1').value) ?? 15 * 60 + 30, pre2: parseHM($('#pPre2').value) ?? 16 * 60 + 30,
     reserveDel: $('#pDel').checked, delMode: $('#pDelMode').value,
     mini1: parseHM($('#pMini1').value), mini2: parseHM($('#pMini2').value),
-    divs: [...document.querySelectorAll('.dDate')].map(i => { const d = i.dataset.d; return {name: d, date: i.value.trim() || 'Soirée', parents: splitNames(document.querySelector('.dPar[data-d="' + d + '"]').value), kids: [...document.querySelectorAll('.dKid[data-d="' + d + '"]:checked')].map(x => +x.value)}; })
+    divs: [...document.querySelectorAll('.dDate')].map(i => { const d = i.dataset.d; return {name: d, date: i.value.trim() || 'Soirée', parents: splitNames(document.querySelector('.dPar[data-d="' + CSS.escape(d) + '"]').value), kids: [...document.querySelectorAll('.dKid[data-d="' + CSS.escape(d) + '"]:checked')].map(x => +x.value)}; })
   };
   SEL = null;
   try {

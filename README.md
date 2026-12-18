@@ -40,3 +40,11 @@ Un modèle de fichier et un exemple fictif sont proposés dans l'outil.
 Tout le calcul se fait dans le navigateur : aucune donnée n'est envoyée sur Internet. Le fichier ne contient aucune donnée d'élève (seul l'exemple fictif est intégré). Les classeurs produits contiennent des noms et des téléphones : à ranger dans un espace du collège. Le fichier Excel des familles ne doit pas être déposé dans ce dépôt.
 
 Le fichier embarque la bibliothèque [ExcelJS](https://github.com/exceljs/exceljs) (licence MIT).
+
+## Technique
+
+- **Un seul fichier HTML.** ExcelJS 4.4 est embarqué. La politique de sécurité interdit toute connexion réseau.
+- **Exception `unsafe-eval`.** La politique de sécurité garde cette autorisation : la version d'ExcelJS embarquée, qui est la dernière publiée, en a besoin pour fonctionner.
+- **Noms de division.** Ils peuvent contenir des guillemets ou des apostrophes (par exemple `3e "A"`) : ils sont protégés partout où l'outil s'en sert pour retrouver une case.
+- **Charte.** L'outil garde le Bleu France de l'État, parce que ses documents vont aux familles. Un lien « ← Répertoire » ramène au répertoire des projets.
+- **Accessibilité.** Vérifiée avec axe-core (critères RGAA/WCAG A et AA) : aucune anomalie, sur ordinateur comme sur téléphone.
