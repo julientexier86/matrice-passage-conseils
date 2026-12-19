@@ -48,3 +48,18 @@ Le fichier embarque la bibliothèque [ExcelJS](https://github.com/exceljs/excelj
 - **Noms de division.** Ils peuvent contenir des guillemets ou des apostrophes (par exemple `3e "A"`) : ils sont protégés partout où l'outil s'en sert pour retrouver une case.
 - **Charte.** L'outil garde le Bleu France de l'État, parce que ses documents vont aux familles. Un lien « ← Répertoire » ramène au répertoire des projets.
 - **Accessibilité.** Vérifiée avec axe-core (critères RGAA/WCAG A et AA) : aucune anomalie, sur ordinateur comme sur téléphone.
+
+## Tests
+
+```bash
+npm test
+```
+
+Aucune dépendance n'est nécessaire. Le test extrait le calcul d'`index.html`, sans l'interface, et vérifie sur l'exemple fictif :
+- chaque famille placée l'est une seule fois, dans une plage où elle est disponible, sans chevauchement ;
+- les fratries passent à la suite ;
+- les familles sans rendez-vous passent seules en début de soirée ;
+- les familles sans disponibilité sont à rappeler ;
+- « à partir de 19h30 » est respecté ;
+- le calcul donne toujours le même résultat ;
+- les heures sont bien lues et les parents délégués bien reconnus.

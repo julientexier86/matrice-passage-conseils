@@ -1,0 +1,8 @@
+{
+  "name": "matrice-passage-conseils",
+  "private": true,
+  "description": "Tests du calcul des ordres de passage (aucune dépendance)",
+  "scripts": {
+    "test": "node --test tests/calcul.test.mjs"
+  }
+}
